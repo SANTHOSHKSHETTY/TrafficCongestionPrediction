@@ -126,9 +126,10 @@ if model_loaded:
             test_batch['Predicted_Volume'] = xgb_reg.predict(test_batch[feature_cols])
             test_batch['Predicted_Class'] = le.inverse_transform(xgb_class.predict(test_batch[feature_cols]))
 
-            weekly_predictions = test_batch.head(672).copy().reset_index(drop=True)
+            # Sample every hour to keep the plot responsive
+            weekly_predictions = test_batch.head(672).iloc[::4].copy().reset_index(drop=True)
 
-            days_indices = (weekly_predictions.index // 96) + 1
+            days_indices = (weekly_predictions.index * 4 // 96) + 1
             hours = weekly_predictions['Hour']
             minutes = weekly_predictions['Minute']
 
@@ -136,14 +137,22 @@ if model_loaded:
             weekly_predictions['Timeline'] = timeline_labels
             weekly_predictions['Sequence_Index'] = weekly_predictions.index
 
+            # Annotate Peak Times: Morning Commute (7 AM - 9 AM) and Evening Commute (4 PM - 6 PM)
+            weekly_predictions['Is_Peak'] = np.where(
+                ((weekly_predictions['Hour'] >= 7) & (weekly_predictions['Hour'] <= 9)) |
+                ((weekly_predictions['Hour'] >= 16) & (weekly_predictions['Hour'] <= 18)),
+                'Commute Peak (Morning/Evening)', 'Normal Hours'
+            )
+
             col_m1, col_m2, col_m3 = st.columns(3)
             col_m1.metric("Peak Predicted Volume", f"{int(weekly_predictions['Predicted_Volume'].max())} Vehicles")
             col_m2.metric("Average Predicted Volume", f"{int(weekly_predictions['Predicted_Volume'].mean())} Vehicles")
 
             heavy_pct = (weekly_predictions['Predicted_Class'] == 'heavy').mean() * 100
-            col_m3.metric("Congested Interval Ratio", f"{heavy_pct:.1f}%")
+            col_m3.metric("Congested Interval Ratio", f"{(heavy_pct):.1f}%")
 
             st.write("**Hourly Predicted Traffic Volume and Congestion Status (Day 1 to Day 7):**")
+            st.info("💡 Morning peaks (07:00-09:00) and Evening peaks (16:00-18:00) are explicitly annotated with highlighted commute symbols.")
 
             color_scale = alt.Scale(
                 domain=['heavy', 'high', 'normal', 'low'],
@@ -151,22 +160,32 @@ if model_loaded:
             )
 
             base = alt.Chart(weekly_predictions).encode(
-                x=alt.X('Sequence_Index:Q', title="Timeline (Day 1 to Day 7)",
-                        axis=alt.Axis(values=list(range(0, 672, 96)), labelOverlap=True))
+                x=alt.X('Timeline:N', title="Timeline (Day 1 to Day 7)", 
+                        sort=alt.EncodingSortField(field='Sequence_Index', order='ascending'),
+                        axis=alt.Axis(labelAngle=-90, labelOverlap=True))
             )
 
             volume_line = base.mark_line(color='#7f8c8d', opacity=0.7, strokeWidth=2).encode(
                 y=alt.Y('Predicted_Volume:Q', title="Total Predicted Volume (Vehicles)")
             )
 
-            congestion_points = base.mark_circle(size=40, opacity=0.9).encode(
+            # Highlight Peak Markers with larger sizes and distinct border designs
+            congestion_points = base.mark_circle(size=70, opacity=0.9).encode(
                 y='Predicted_Volume:Q',
                 color=alt.Color('Predicted_Class:N', scale=color_scale, title="Congestion Level"),
-                tooltip=['Timeline:N', 'Predicted_Volume:Q', 'Predicted_Class:N']
+                tooltip=['Timeline:N', 'Predicted_Volume:Q', 'Predicted_Class:N', 'Is_Peak:N']
             )
 
-            final_chart = alt.layer(volume_line, congestion_points).properties(
-                width=1100, height=400
+            # Add explicit Peak indicators on top of the chart
+            peak_indicators = base.mark_point(shape='triangle-up', size=110, color='#e67e22', filled=True).encode(
+                y='Predicted_Volume:Q',
+                tooltip=['Timeline:N', 'Predicted_Volume:Q', 'Is_Peak:N']
+            ).transform_filter(
+                alt.datum.Is_Peak == 'Commute Peak (Morning/Evening)'
+            )
+
+            final_chart = alt.layer(volume_line, congestion_points, peak_indicators).properties(
+                width=1100, height=420
             ).interactive()
 
             st.altair_chart(final_chart, use_container_width=True)
