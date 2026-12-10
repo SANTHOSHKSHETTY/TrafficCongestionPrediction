@@ -28,7 +28,6 @@ except Exception as e:
 def load_data():
     if os.path.exists('traffic_engineered_corrected.csv'):
         df = pd.read_csv('traffic_engineered_corrected.csv')
-        # Filter for Month 2 (Test Set)
         df_test = df[df['Actual_Month'] == 2].copy()
         return df_test
     return None
@@ -40,7 +39,6 @@ st.title("🚦 Urban Spatio-Temporal Traffic Congestion Predictive System")
 st.markdown("Predict traffic volumes and congestion situations dynamically to enable smart city actions.")
 
 if model_loaded:
-    # Create Tabs for layout
     tab1, tab2, tab3 = st.tabs(["🔮 Real-Time Predictor", "📅 Weekly Trends", "🚗 Vehicle Distributions"])
 
     # --- TAB 1: REAL-TIME PREDICTOR ---
@@ -62,7 +60,6 @@ if model_loaded:
             lag_1hour = st.number_input("Volume 1 Hour Ago", min_value=0, max_value=500, value=110, key="rt_lag1h")
             lag_1week = st.number_input("Volume 1 Week Ago", min_value=0, max_value=500, value=105, key="rt_lag1w")
 
-        # Process Features
         hour_sin = np.sin(2 * np.pi * hour / 24.0)
         hour_cos = np.cos(2 * np.pi * hour / 24.0)
 
@@ -91,12 +88,10 @@ if model_loaded:
             st.subheader("🔮 Live Inference Outputs")
             st.metric(label="Predicted Total 15-Min Traffic Volume", value=f"{int(round(vol_pred))} Vehicles")
 
-            # Situation alert
             status_colors = {"low": "#2ecc71", "normal": "#3498db", "high": "#f1c40f", "heavy": "#e74c3c"}
             html_string = f'<div style="padding:15px; border-radius:10px; background-color:{status_colors.get(situation_pred, "#ccc")}; color:white; font-weight:bold; font-size:20px; text-align:center;">Predicted Traffic Situation: {situation_pred.upper()}</div>'
             st.markdown(html_string, unsafe_allow_html=True)
 
-            # Vehicle Composition metrics
             st.write("")
             st.write("**Active Road Distribution Ratio:**")
             heavy_vehicles = bus_count + truck_count
@@ -111,7 +106,7 @@ if model_loaded:
                 st.write("- **Dynamic Lane Activation:** Dedicate express lanes exclusively to Buses or High-Occupancy Vehicles (HOVs).")
                 st.write("- **Traffic Signal Adjustment:** Extend transit green-light cycles by 20% on the congested corridor.")
                 st.write("- **Smart Commercial Routing:** Restrict heavy logistics (Trucks) from exiting into this corridor during peak windows.")
-            else: 
+            else:
                 st.success("✅ Regular traffic flow. Maintain normal operations:")
                 st.write("- **Continuous Monitoring:** Maintain routine adaptive signals.")
                 st.write("- **Logistical Clearance:** Allow unlimited freight distribution cycles.")
@@ -120,7 +115,6 @@ if model_loaded:
     with tab2:
         st.subheader("📅 Predicted Traffic Volume & Congestion Over a 7-Day Window")
         if test_df is not None:
-            # Define feature subset
             feature_cols = [
                 'CarCount', 'BikeCount', 'BusCount', 'TruckCount',
                 'Hour', 'Minute', 'Hour_sin', 'Hour_cos',
@@ -128,26 +122,20 @@ if model_loaded:
                 'Lag_15min', 'Lag_1hour', 'Lag_1week'
             ]
 
-            # Generate batch predictions
             test_batch = test_df.copy()
             test_batch['Predicted_Volume'] = xgb_reg.predict(test_batch[feature_cols])
             test_batch['Predicted_Class'] = le.inverse_transform(xgb_class.predict(test_batch[feature_cols]))
 
-            # Filter to exactly one week (7 days * 96 intervals/day = 672 intervals)
             weekly_predictions = test_batch.head(672).copy().reset_index(drop=True)
 
-            # Build readable Chronological Labels on X Axis (e.g. "D1 08:30")
             days_indices = (weekly_predictions.index // 96) + 1
             hours = weekly_predictions['Hour']
             minutes = weekly_predictions['Minute']
-            
-            timeline_labels = [
-                f"D{d} {h:02d}:{m:02d}" for d, h, m in zip(days_indices, hours, minutes)
-            ]
+
+            timeline_labels = [f"D{d} {h:02d}:{m:02d}" for d, h, m in zip(days_indices, hours, minutes)]
             weekly_predictions['Timeline'] = timeline_labels
             weekly_predictions['Sequence_Index'] = weekly_predictions.index
 
-            # Display metrics
             col_m1, col_m2, col_m3 = st.columns(3)
             col_m1.metric("Peak Predicted Volume", f"{int(weekly_predictions['Predicted_Volume'].max())} Vehicles")
             col_m2.metric("Average Predicted Volume", f"{int(weekly_predictions['Predicted_Volume'].mean())} Vehicles")
@@ -155,43 +143,34 @@ if model_loaded:
             heavy_pct = (weekly_predictions['Predicted_Class'] == 'heavy').mean() * 100
             col_m3.metric("Congested Interval Ratio", f"{heavy_pct:.1f}%")
 
-            # High-Resolution Layered Altair Chart for Volume Trend and Congestion status points
             st.write("**Hourly Predicted Traffic Volume and Congestion Status (Day 1 to Day 7):**")
-            
-            # Base scale for congestion colors
-            # red for heavy, orange/yellow for high, green for normal, blue for low
+
             color_scale = alt.Scale(
                 domain=['heavy', 'high', 'normal', 'low'],
-                range=['#e74c3c', '#f39c12', '#2ecc71', '#3498db']
+                range=['#e74c3c', '#f1c40f', '#2ecc71', '#3498db']
             )
 
             base = alt.Chart(weekly_predictions).encode(
-                x=alt.X('Sequence_Index:Q', 
-                        axis=alt.Axis(values=list(range(0, 672, 48)), 
-                                      labelExpr="'D' + (datum.value // 96 + 1) + ' ' + (datum.value % 96 // 4 < 10 ? '0' : '') + (datum.value % 96 // 4) + ':00'", 
-                                      title="Timeline (Day 1 to Day 7)"))
+                x=alt.X('Sequence_Index:Q', title="Timeline (Day 1 to Day 7)",
+                        axis=alt.Axis(values=list(range(0, 672, 96)), labelOverlap=True))
             )
 
-            # Line representing the continuous volume prediction
             volume_line = base.mark_line(color='#7f8c8d', opacity=0.7, strokeWidth=2).encode(
                 y=alt.Y('Predicted_Volume:Q', title="Total Predicted Volume (Vehicles)")
             )
 
-            # Colored Scatter dots representing predicted traffic congestion level
             congestion_points = base.mark_circle(size=40, opacity=0.9).encode(
                 y='Predicted_Volume:Q',
                 color=alt.Color('Predicted_Class:N', scale=color_scale, title="Congestion Level"),
                 tooltip=['Timeline:N', 'Predicted_Volume:Q', 'Predicted_Class:N']
             )
 
-            # Combine charts
             final_chart = alt.layer(volume_line, congestion_points).properties(
                 width=1100, height=400
             ).interactive()
 
             st.altair_chart(final_chart, use_container_width=True)
 
-            # Congestion occurrence counts bar chart
             st.write("**Congestion Situation Frequency:**")
             situation_counts = weekly_predictions['Predicted_Class'].value_counts().reset_index()
             situation_counts.columns = ['Predicted Situation', 'Interval Occurrences']
@@ -203,13 +182,9 @@ if model_loaded:
     with tab3:
         st.subheader("🚗 Hourly Vehicle Distribution Analysis")
         if test_df is not None:
-            # Aggregate vehicle counts hourly
             hourly_dist = test_df.groupby('Hour')[['CarCount', 'BikeCount', 'BusCount', 'TruckCount']].mean()
-
             st.write("**Average Hourly Vehicle Type Breakdown:**")
             st.bar_chart(hourly_dist)
-
-            # Informative tip
             st.info("💡 Notice how commercial logistics (Trucks & Buses) remain elevated in the early morning and late night, whereas personal transport (Cars) spikes during morning and afternoon commute hours.")
         else:
             st.info("To view Vehicle Distributions, upload 'traffic_engineered_corrected.csv' to your deployment directory.")
