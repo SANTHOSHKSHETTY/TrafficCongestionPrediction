@@ -150,26 +150,23 @@ if model_loaded:
                 range=['#e74c3c', '#f1c40f', '#2ecc71', '#3498db']
             )
 
-            # Set hourly ticks precisely at every index (representing hours) using 24 ticks (each day has 24 hours)
             base = alt.Chart(weekly_predictions).encode(
-                x=alt.X('Sequence_Index:Q', title="Hourly Timeline (Day 1 to Day 7)",
-                        axis=alt.Axis(values=list(range(0, 672, 4)), 
-                                      labelExpr="'D' + (datum.value // 96 + 1) + ' ' + (datum.value % 96 // 4 < 10 ? '0' : '') + (datum.value % 96 // 4) + ':00'",
-                                      labelAngle=-90, labelOverlap=True))
+                x=alt.X('Sequence_Index:Q', title="Timeline (Day 1 to Day 7)",
+                        axis=alt.Axis(values=list(range(0, 672, 96)), labelOverlap=True))
             )
 
             volume_line = base.mark_line(color='#7f8c8d', opacity=0.7, strokeWidth=2).encode(
                 y=alt.Y('Predicted_Volume:Q', title="Total Predicted Volume (Vehicles)")
             )
 
-            congestion_points = base.mark_circle(size=45, opacity=0.9).encode(
+            congestion_points = base.mark_circle(size=40, opacity=0.9).encode(
                 y='Predicted_Volume:Q',
                 color=alt.Color('Predicted_Class:N', scale=color_scale, title="Congestion Level"),
                 tooltip=['Timeline:N', 'Predicted_Volume:Q', 'Predicted_Class:N']
             )
 
             final_chart = alt.layer(volume_line, congestion_points).properties(
-                width=1100, height=420
+                width=1100, height=400
             ).interactive()
 
             st.altair_chart(final_chart, use_container_width=True)
